@@ -1,0 +1,84 @@
+{{- $fullname := include "ticketing.fullname" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-api
+  labels:
+    {{- include "ticketing.labels" . | nindent 4 }}
+    {{- include "ticketing.selectorLabels" (dict "ctx" . "component" "api") | nindent 4 }}
+spec:
+  {{- /* Omitted when the HPA is on: otherwise every sync resets the replica count the HPA chose. */}}
+  {{- if not .Values.api.hpa.enabled }}
+  replicas: {{ .Values.api.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "ticketing.selectorLabels" (dict "ctx" . "component" "api") | nindent 6 }}
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0 # never drop below the desired capacity during a rollout
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        {{- include "ticketing.selectorLabels" (dict "ctx" . "component" "api") | nindent 8 }}
+        app.kubernetes.io/version: {{ include "ticketing.apiVersion" . | quote }}
+      annotations:
+        # Env vars from a Secret are read only at container start. Changing the Secret changes this
+        # hash, which changes the pod template, which triggers a rolling restart.
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.api.terminationGracePeriodSeconds }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: { type: RuntimeDefault }
+      # Spread replicas across nodes so a single node drain can't take out all of them.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "ticketing.selectorLabels" (dict "ctx" . "component" "api") | nindent 14 }}
+      containers:
+        - name: api
+          image: {{ include "ticketing.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: {{ include "ticketing.dbSecretName" . }}, key: DATABASE_URL }
+            {{- if .Values.redis.enabled }}
+            - name: REDIS_URL
+              value: redis://{{ $fullname }}-redis:6379
+            {{- end }}
+            - name: APP_VERSION
+              value: {{ include "ticketing.apiVersion" . | quote }}
+            - name: DRAIN_DELAY_MS
+              value: {{ .Values.api.drainDelayMs | quote }}
+            - name: PG_POOL_MAX
+              value: {{ .Values.api.pgPoolMax | quote }}
+            - name: FAULT_ERROR_RATE
+              value: {{ .Values.api.faults.errorRate | quote }}
+            - name: FAULT_LATENCY_MS
+              value: {{ .Values.api.faults.latencyMs | quote }}
+          startupProbe: # gives a slow start time before liveness kicks in
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+            failureThreshold: 15
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            failureThreshold: 2
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          securityContext:
+            {{- include "ticketing.containerSecurityContext" . | nindent 12 }}

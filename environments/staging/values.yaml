@@ -1,0 +1,6 @@
+# staging: same shape as prod (2+ replicas, PDB) so rollout and drain behaviour is tested before prod.
+api:
+  replicas: 2
+  pdb:
+    enabled: true
+    minAvailable: 1

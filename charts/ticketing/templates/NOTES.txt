@@ -1,0 +1,15 @@
+{{ .Release.Name }} (image {{ include "ticketing.image" . }}) is deployed to namespace {{ .Release.Namespace }}.
+
+Migration Job: {{ include "ticketing.fullname" . }}-migrate-{{ .Release.Revision }}
+{{- if and (eq .Values.api.service.type "NodePort") .Values.api.service.nodePort }}
+
+Reach the API (kind maps nodePort {{ .Values.api.service.nodePort }} to localhost:8080):
+  curl localhost:8080/api/events
+{{- else }}
+
+Reach the API:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "ticketing.fullname" . }}-api 18080:{{ .Values.api.service.port }}
+  curl localhost:18080/api/events
+{{- end }}
+
+Smoke test:  helm test {{ .Release.Name }} -n {{ .Release.Namespace }} --logs

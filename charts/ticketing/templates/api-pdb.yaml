@@ -1,0 +1,18 @@
+{{- if .Values.api.pdb.enabled }}
+{{- if and (not .Values.api.hpa.enabled) (le (int .Values.api.replicas) (int .Values.api.pdb.minAvailable)) }}
+{{- fail "api.pdb.minAvailable must be lower than api.replicas, or `kubectl drain` can never evict a pod (disable the PDB for single-replica envs)" }}
+{{- end }}
+# PodDisruptionBudget: limits VOLUNTARY disruptions (kubectl drain, cluster autoscaler, node upgrades).
+# It does NOT protect against crashes or node failure. The node-drain chaos test in Phase 7 relies on it.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "ticketing.fullname" . }}-api
+  labels:
+    {{- include "ticketing.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.api.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "ticketing.selectorLabels" (dict "ctx" . "component" "api") | nindent 6 }}
+{{- end }}

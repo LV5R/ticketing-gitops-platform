@@ -1,0 +1,41 @@
+# Schema migrations run as a Job, separate from the API pods (5 replicas must not race to migrate).
+#
+# Why the revision is in the name: a Job's pod template is IMMUTABLE. With a fixed name,
+# `helm upgrade` to a new image fails with "field is immutable". A new name per release = a new Job.
+#
+# Why not a Helm pre-install hook: hooks run BEFORE the chart's other resources, so Postgres
+# wouldn't exist yet. In Phase 3 this becomes an Argo CD PreSync hook (Argo always renders
+# Release.Revision as 1, so the hook's delete policy takes over the job of "new Job per sync").
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "ticketing.fullname" . }}-migrate-{{ .Release.Revision }}
+  labels:
+    {{- include "ticketing.labels" . | nindent 4 }}
+    {{- include "ticketing.selectorLabels" (dict "ctx" . "component" "migrate") | nindent 4 }}
+spec:
+  backoffLimit: {{ .Values.migrate.backoffLimit }}
+  ttlSecondsAfterFinished: {{ .Values.migrate.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "ticketing.selectorLabels" (dict "ctx" . "component" "migrate") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: migrate
+          image: {{ include "ticketing.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "scripts/migrate.js"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: {{ include "ticketing.dbSecretName" . }}, key: DATABASE_URL }
+          resources:
+            {{- toYaml .Values.migrate.resources | nindent 12 }}
+          securityContext:
+            {{- include "ticketing.containerSecurityContext" . | nindent 12 }}

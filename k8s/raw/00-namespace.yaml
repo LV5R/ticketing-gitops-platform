@@ -1,0 +1,10 @@
+# SUPERSEDED by charts/ticketing (Phase 2). Kept as a reference for what the chart renders.
+# Plain manifests, written by hand ONCE so you know exactly what the Helm chart will template.
+# In Phase 2 these are replaced by charts/ and never applied by hand again.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ticketing
+  labels:
+    # Pod Security Admission: reject pods that run as root, privileged, etc.
+    pod-security.kubernetes.io/enforce: restricted

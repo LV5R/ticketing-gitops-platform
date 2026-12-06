@@ -1,0 +1,33 @@
+# Schema migrations run as a Job, separate from the API pods.
+# In Phase 3 this becomes an Argo CD PreSync hook, so it runs before every new version rolls out.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  namespace: ticketing
+spec:
+  backoffLimit: 6 # Postgres may not be ready yet on first apply; retry with backoff
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: migrate
+          image: ticketing-api:0.1.0
+          imagePullPolicy: IfNotPresent
+          command: ["node", "scripts/migrate.js"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: postgres-credentials, key: DATABASE_URL }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }

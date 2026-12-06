@@ -1,0 +1,83 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ticketing-api
+  namespace: ticketing
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: ticketing-api }
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0 # never drop below the desired capacity during a rollout
+      maxSurge: 1
+  template:
+    metadata:
+      labels: { app: ticketing-api }
+    spec:
+      terminationGracePeriodSeconds: 30 # > DRAIN_DELAY_MS + time to finish in-flight requests
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: { type: RuntimeDefault }
+      # Spread replicas across nodes so a single node drain can't take out both.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app: ticketing-api }
+      containers:
+        - name: api
+          # Versioned tag + IfNotPresent: kind can use the image you loaded with `kind load`.
+          # With :latest the default pull policy is Always, so you'd get ErrImagePull.
+          image: ticketing-api:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: postgres-credentials, key: DATABASE_URL }
+            - name: REDIS_URL
+              value: redis://redis:6379
+            - name: APP_VERSION
+              value: "0.1.0"
+            - name: DRAIN_DELAY_MS
+              value: "5000"
+          startupProbe: # gives a slow start time before liveness kicks in
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+            failureThreshold: 15
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            failureThreshold: 2
+          resources:
+            # requests = what the scheduler reserves AND what HPA CPU% is computed against.
+            requests: { cpu: 100m, memory: 128Mi }
+            # No CPU limit on purpose (avoids CFS throttling latency). Memory limit stays.
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ticketing-api
+  namespace: ticketing
+spec:
+  type: NodePort
+  selector: { app: ticketing-api }
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: 30080 # mapped to localhost:8080 by kind/cluster.yaml

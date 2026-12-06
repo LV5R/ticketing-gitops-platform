@@ -1,0 +1,8 @@
+apiVersion: v2
+name: ticketing
+description: Ticket-booking API (Node.js) with PostgreSQL and Redis
+type: application
+# version = version of the CHART (bump when templates change).
+# appVersion = version of the APP image it deploys by default (image.tag falls back to it).
+version: 0.1.0
+appVersion: "0.1.0"

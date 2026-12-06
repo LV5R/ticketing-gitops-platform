@@ -1,0 +1,40 @@
+# `helm test <release>` runs this pod and reports pass/fail by its exit code.
+# It reuses the app image (Node 22 has fetch built in), so no extra image to pull or trust.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "ticketing.fullname" . }}-test-api
+  labels:
+    {{- include "ticketing.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    seccompProfile: { type: RuntimeDefault }
+  containers:
+    - name: test
+      image: {{ include "ticketing.image" . }}
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      env:
+        - name: BASE_URL
+          value: http://{{ include "ticketing.fullname" . }}-api:{{ .Values.api.service.port }}
+      command:
+        - node
+        - -e
+        - |
+          (async () => {
+            for (const path of ['/readyz', '/version', '/api/events']) {
+              const res = await fetch(process.env.BASE_URL + path);
+              console.log(res.status, path, (await res.text()).slice(0, 120));
+              if (!res.ok) process.exit(1);
+            }
+          })().catch((err) => { console.error(err.message); process.exit(1); });
+      resources:
+        requests: { cpu: 10m, memory: 32Mi }
+        limits: { memory: 64Mi }
+      securityContext:
+        {{- include "ticketing.containerSecurityContext" . | nindent 8 }}

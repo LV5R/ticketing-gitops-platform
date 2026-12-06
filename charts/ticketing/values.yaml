@@ -1,0 +1,76 @@
+# Defaults for every environment. environments/<env>/values.yaml overrides only what differs.
+# Every value here comes from k8s/raw/*.yaml: the chart parameterizes those manifests, it doesn't redesign them.
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: ticketing-api
+  tag: "" # empty = Chart.appVersion
+  # IfNotPresent so kind can use the image loaded with `kind load` (no registry needed locally).
+  pullPolicy: IfNotPresent
+
+api:
+  # Ignored when hpa.enabled: the HPA owns the replica count then.
+  replicas: 2
+  # APP_VERSION env var and the `version` label on every metric. Empty = image tag.
+  # Phase 6 canary analysis compares error rate / p95 by this label.
+  version: ""
+  drainDelayMs: 5000
+  # Must be > drainDelayMs + time to finish in-flight requests, or SIGKILL cuts requests off.
+  terminationGracePeriodSeconds: 30
+  pgPoolMax: 10
+  # Deliberately broken release for the canary demo: errorRate 0.3 = 30% of /api requests fail.
+  faults:
+    errorRate: 0
+    latencyMs: 0
+  resources:
+    # requests = what the scheduler reserves AND what HPA CPU% is computed against.
+    requests: { cpu: 100m, memory: 128Mi }
+    # No CPU limit on purpose (avoids CFS throttling). Memory limit stays (memory isn't compressible).
+    limits: { memory: 256Mi }
+  service:
+    type: ClusterIP # dev overrides to NodePort
+    port: 80
+    nodePort: null
+  pdb:
+    enabled: true
+    minAvailable: 1
+  hpa:
+    enabled: false # turned on in Phase 5 after load testing
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+
+migrate:
+  backoffLimit: 6 # Postgres may not be ready on first install; Job retries with backoff
+  ttlSecondsAfterFinished: 600
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 128Mi }
+
+postgres:
+  # false = use an external database (e.g. RDS on EKS); set auth.existingSecret with DATABASE_URL.
+  enabled: true
+  image: postgres:16-alpine
+  auth:
+    # DEV ONLY: plaintext credentials in Git are fine for a throwaway kind cluster, never for prod.
+    username: ticketing
+    password: ticketing-dev-only
+    database: ticketing
+    # Name of a Secret you manage yourself (External Secrets, Sealed Secrets).
+    # Must contain DATABASE_URL, plus POSTGRES_USER/POSTGRES_PASSWORD/POSTGRES_DB if postgres.enabled.
+    existingSecret: ""
+  storage: 1Gi
+  storageClassName: "" # empty = cluster default (local-path on kind, gp3 on EKS)
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+
+redis:
+  # Redis is an optimisation, not the source of truth. Disabling it is safe (just slower).
+  enabled: true
+  image: redis:7-alpine
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 128Mi }

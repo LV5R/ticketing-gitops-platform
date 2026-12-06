@@ -1,0 +1,21 @@
+{
+  "name": "ticketing-api",
+  "version": "0.1.0",
+  "description": "Ticket-booking API (Node.js + PostgreSQL + Redis) used as the workload for the GitOps platform",
+  "main": "src/server.js",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "migrate": "node scripts/migrate.js",
+    "check": "node --check src/*.js scripts/*.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "ioredis": "^5.4.2",
+    "pg": "^8.13.1",
+    "prom-client": "^15.1.3"
+  }
+}

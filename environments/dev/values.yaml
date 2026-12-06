@@ -1,0 +1,12 @@
+# dev: smallest footprint, reachable on localhost:8080 through the kind NodePort mapping.
+api:
+  replicas: 1
+  resources:
+    requests: { cpu: 50m, memory: 96Mi }
+    limits: { memory: 256Mi }
+  service:
+    type: NodePort
+    nodePort: 30080
+  # With 1 replica, minAvailable: 1 would block `kubectl drain` forever. The chart refuses that combination.
+  pdb:
+    enabled: false

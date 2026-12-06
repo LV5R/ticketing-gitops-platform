@@ -1,0 +1,17 @@
+# prod: 3 replicas (one can be drained while two keep serving), more DB headroom.
+# On EKS this file would also set postgres.enabled=false + auth.existingSecret (RDS + External Secrets),
+# and image.repository to the ECR/GHCR registry. Kept in-cluster here so it runs on kind.
+api:
+  replicas: 3
+  pdb:
+    enabled: true
+    minAvailable: 2
+  resources:
+    requests: { cpu: 200m, memory: 192Mi }
+    limits: { memory: 384Mi }
+
+postgres:
+  storage: 5Gi
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 1Gi }
